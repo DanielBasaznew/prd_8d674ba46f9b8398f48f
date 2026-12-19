@@ -1,5 +1,6 @@
 // Non-ticket kinds. Money flows (approval/refund) are driven by stored pending records; unknown ones are no-ops.
 import { withLock } from "./db.js";
+import { buildSummary } from "./report.js";
 
 const WEEK = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
 
@@ -7,8 +8,8 @@ export async function handlePackingReport(app, d) {
   const week = String(d.payload?.week ?? "").trim();
   if (!WEEK.test(week)) return { status: "rejected", summary: "schedule.packing_report needs payload.week as YYYY-Www; nothing filed (FR-9)." };
   return withLock(`report:${week}`, async () => {
-    const summary = `Packing report for ${week}: the available tools cannot list all subscriptions, so exact box counts are not included. ` +
-      "Skipped, paused and cancelled subscriptions are excluded from packing; please check the subscription system for the full list and allergen notes (FR-9, FR-10).";
+    if (app.db.getAction(`packing_report:${week}`) !== undefined) return { status: "handled", summary: `Packing report for ${week} was already filed; nothing repeated (FR-9, NFR-1).` };
+    const summary = (await buildSummary(app, week)).slice(0, 2000);
     const r = await app.tools.act("kitchen_file_packing_report", { week, summary }, ["packing_report", week], { at: app.at, ref: week, rule: "FR-9" });
     if (!r.ok) return { status: "handled", summary: `Packing report for ${week} was refused (${r.code}); not filed (FR-9).` };
     return { status: "handled", summary: `Packing report for ${week} filed once (FR-9, NFR-1).` };

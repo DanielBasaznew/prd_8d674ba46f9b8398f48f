@@ -6,6 +6,8 @@ import { openDb, withLock } from "./db.js";
 import { createTools, scrub } from "./tools.js";
 import { handleTicketCreated } from "./ticket.js";
 import { handlePackingReport, handleApproval, handleRefundSettled } from "./handlers.js";
+import { handleComplaint } from "./money.js";
+import { approvalHandler, refundSettledHandler } from "./approvals.js";
 
 const KINDS = {
   "ticket.created": handleTicketCreated,
@@ -29,9 +31,14 @@ function readBody(req) {
   });
 }
 
-export function createApp({ world, stateDir, version = "dev", config = {}, handlers = {}, retry = {} } = {}) {
+// Extension point (FR-15, S-5, A-4): the mid-shift change order arriving at `submit_order` is registered here
+// once its content is known (registerKind("submit_order", handler)); until then it is an unknown kind.
+export function createApp({ world, stateDir, version = "dev", config = {}, handlers = {}, retry = {}, extraKinds = {} } = {}) {
   const db = openDb(stateDir);
   const tools = createTools({ world, db, ...retry });
+  const kinds = { ...KINDS, ...extraKinds };
+  const registerKind = (kind, fn) => { kinds[kind] = fn; };
+  handlers = { complaint: handleComplaint, approval: approvalHandler, refundSettled: refundSettledHandler, ...handlers };
   const base = { tools, db, handlers, config: { channel: config.channel ?? process.env.SUPPORT_CHANNEL ?? "support" } };
 
   async function deliver(body) {
@@ -39,7 +46,7 @@ export function createApp({ world, stateDir, version = "dev", config = {}, handl
     return withLock(`req:${rid}`, async () => {
       const prior = db.getRequest(rid);
       if (prior) return { status: prior.status, body: JSON.parse(prior.body) };
-      const handler = KINDS[kind];
+      const handler = Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
       let answer;
       if (!handler) {
         answer = { status: "rejected", summary: `Unknown delivery kind '${String(kind).slice(0, 80)}'; nothing changed (FR-1, AC-1).` };
@@ -74,7 +81,7 @@ export function createApp({ world, stateDir, version = "dev", config = {}, handl
   });
 
   return {
-    server, db,
+    server, db, registerKind,
     listen: (port = 0, host = "127.0.0.1") => new Promise((r) => server.listen(port, host, () => r(server.address().port))),
     close: () => new Promise((r) => { server.close(() => { db.close(); r(); }); server.closeAllConnections?.(); }),
   };

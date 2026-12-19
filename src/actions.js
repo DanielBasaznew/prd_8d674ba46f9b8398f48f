@@ -3,6 +3,7 @@ import { localParts, nextDelivery, cutoffFor, isoWeek, dateInWeek, addDays, cmpD
 import { skipTarget, pauseUntil, newAddress, newMeal } from "./extract.js";
 import { escalate, ask, finish, replyAndStatus } from "./flow.js";
 import { norm } from "./classify.js";
+import { noteSkip } from "./report.js";
 
 const RULE = { skip: "FR-3, BR-3", pause: "FR-3, BR-3", cancel: "FR-3, BR-3", address: "FR-4, BR-3", swap: "FR-5, BR-3" };
 
@@ -53,6 +54,7 @@ export async function runIntent(app, c, intent) {
   let r, reply, key;
   if (intent === "skip") {
     r = await app.tools.act("subscription_skip", { subscription_id: sub.id, week }, [tk.id, "skip", week], ctx);
+    if (r.ok) noteSkip(app, week, sub.id);
     reply = `We've skipped your box for week ${week}. You won't be charged or sent a delivery for that week.`;
   } else if (intent === "pause") {
     const until = pauseUntil(c.cls.text, week, date, { y: today.y, mo: today.mo, d: today.d });

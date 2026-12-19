@@ -48,7 +48,16 @@ export function normOrder(res, id) {
     tz: str(o.tz), address: str(o.address),
     final_sale: o.final_sale === true, gift_card: o.gift_card === true,
     total: minor(o.total),
+    items: itemList(o.items ?? o.line_items ?? o.lines),
   };
+}
+
+function itemList(v) {
+  if (!Array.isArray(v)) return [];
+  return v.filter(isObj).map((i) => ({
+    name: str(i.name ?? i.title ?? i.item ?? i.product ?? i.meal),
+    price: minor(i.price ?? i.unit_price ?? i.amount ?? i.total),
+  })).filter((i) => i.name);
 }
 
 export function normPayments(res) {

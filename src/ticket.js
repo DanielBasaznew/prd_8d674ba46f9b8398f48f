@@ -5,6 +5,7 @@ import { classify } from "./classify.js";
 import { escalate, finish } from "./flow.js";
 import { runIntent } from "./actions.js";
 import { checkPolicies } from "./policy.js";
+import { noteSub } from "./report.js";
 
 const ACTIONABLE = ["skip", "pause", "cancel", "address", "swap"];
 const OPEN = new Set(["", "open", "new", "pending"]);
@@ -92,7 +93,7 @@ async function gatherAndAct(app, tk, cls, intent, d) {
   let sub = null;
   if (sid) {
     const raw = await app.tools.read("orders_get_subscription", { subscription_id: sid });
-    if (raw) sub = normSub(raw, sid);
+    if (raw) { sub = normSub(raw, sid); noteSub(app, sub.id); }
   }
   if (sub && sub.customer && sub.customer !== tk.customer) {
     return escalate(app, tk, { action: "mismatch", rules: "BR-8, SEC-3, SEC-4", share: false,

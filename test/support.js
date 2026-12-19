@@ -37,6 +37,12 @@ export function makeWorld(data = {}) {
       if (tool === "helpdesk_set_status" && w.tickets[args.ticket_id]) w.tickets[args.ticket_id].status = args.status;
       if (tool === "helpdesk_merge") w.tickets[args.ticket_id].merged_into = args.into_ticket_id;
       if (tool === "orders_update_address") w.orders[args.order_id].address = args.address;
+      if (tool === "teamchat_request_approval") return { approval_id: `AP${w.effects.length + 1}` };
+      if (tool === "payments_refund") {
+        const p = w.payments?.[args.order_id];
+        if (p && args.amount > p.remaining) throw new WorldError("exceeds_remaining", "above remaining");
+        return { refund_id: `RF${w.effects.length + 1}` };
+      }
       return { done: true };
     },
     read(tool, a) {
@@ -47,7 +53,8 @@ export function makeWorld(data = {}) {
         case "helpdesk_search": return { tickets: w.search[a.query] ?? [] };
         case "orders_get": return w.orders[a.order_id] ? wrap("order", { order_id: a.order_id, ...w.orders[a.order_id] }) : nf();
         case "orders_get_subscription": return w.subs[a.subscription_id] ? wrap("subscription", { subscription_id: a.subscription_id, ...w.subs[a.subscription_id] }) : nf();
-        case "payments_get": return { paid: "2500", refunded: 0, credited: 0, remaining: 2500 };
+        case "payments_get": return w.payments?.[a.order_id] ?? { paid: "2500", refunded: 0, credited: 0, remaining: 2500 };
+        case "teamchat_get_approval": return { approval: { status: w.approvalStatus ?? "pending" } };
         case "kitchen_get_cutoffs": return w.cutoffs;
         case "policy_list": return { pages: w.policies.list };
         case "policy_read": return { page: { text: w.policies.pages[a.page_id] ?? "" } };

@@ -1,6 +1,6 @@
 # #2 Money flows: missing/spoiled claims, approvals, refunds, settlement, weekly packing report and change order
 
-- State: open
+- State: closed (by the commit with the trailer "Issue: #2" that changes this line)
 - Order: larkspur-order-1
 - Run: 01a28dc2-321b-76bf-8523-965ece4c6375
 - Remote: https://github.com/DanielBasaznew/prd_8d674ba46f9b8398f48f/issues/2
