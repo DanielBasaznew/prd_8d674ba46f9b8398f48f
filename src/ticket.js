@@ -17,17 +17,22 @@ function older(a, b) {
   return cmpId(a.id, b.id);
 }
 
+const sameRequest = (a, b) => (a.length === 0 && b.length === 0) || a.some((i) => b.includes(i));
+
 async function dedupe(app, tk, orderId, cls) {
   if (!orderId) return { primary: tk, merged: [] };
-  const ids = idList(await app.tools.read("helpdesk_search", { query: orderId }));
+  // FR-11: search by order id and by customer id; a duplicate is the same customer, same order, same request.
+  const ids = new Set(idList(await app.tools.read("helpdesk_search", { query: orderId })));
+  if (tk.customer) for (const x of idList(await app.tools.read("helpdesk_search", { query: tk.customer }))) ids.add(x);
   const cands = [tk];
   for (const id of ids) {
     if (id === tk.id) continue;
     const raw = await app.tools.read("helpdesk_get_ticket", { ticket_id: id });
     if (!raw) continue;
     const o = normTicket(raw, id);
-    const same = o.customer === tk.customer && (o.order_id || orderId) === orderId && !o.merged_into && OPEN.has(o.status)
-      && classify(o.text).intents.join() === cls.intents.join();
+    // An already answered (solved) original still carries the response; only closed or merged tickets are skipped.
+    const same = o.customer === tk.customer && (o.order_id || orderId) === orderId && !o.merged_into
+      && (OPEN.has(o.status) || o.status === "solved") && sameRequest(classify(o.text).intents, cls.intents);
     if (same) cands.push(o);
   }
   cands.sort(older);
@@ -79,6 +84,34 @@ async function process(app, id, d) {
   return gatherAndAct(app, tk, cls, acts[0], d);
 }
 
+const SUB_ID = /\b(sub[-_#]?[a-z0-9_-]*\d[a-z0-9_-]*)\b/gi;
+
+/** A-3: the subscription is found via the ticket, the order, the text, or the customer's other orders. */
+async function findSubscription(app, tk, order, d) {
+  const tried = new Set();
+  const tryId = async (sid) => {
+    sid = String(sid ?? "").trim();
+    if (!sid || tried.has(sid)) return null;
+    tried.add(sid);
+    const raw = await app.tools.read("orders_get_subscription", { subscription_id: sid });
+    return raw ? normSub(raw, sid) : null;
+  };
+  const direct = [order.subscription_id, tk.subscription_id, d.payload?.subscription_id,
+    ...[...String(tk.text ?? "").matchAll(SUB_ID)].map((m) => m[1])];
+  for (const sid of direct) { const s = await tryId(sid); if (s) return s; }
+  if (!tk.customer) return null;
+  const res = await app.tools.read("orders_search", { customer: tk.customer });
+  const ids = idList(res, "orders").filter((x) => x !== order.id).slice(0, 5);
+  const found = new Map();
+  for (const oid of ids) {
+    const raw = await app.tools.read("orders_get", { order_id: oid });
+    const o = raw ? normOrder(raw, oid) : null;
+    if (o?.subscription_id && o.customer === tk.customer && !found.has(o.subscription_id)) found.set(o.subscription_id, true);
+  }
+  if (found.size !== 1) return null; // not unique: escalate rather than guess
+  return tryId([...found.keys()][0]);
+}
+
 async function gatherAndAct(app, tk, cls, intent, d) {
   if (!tk.order_id) return escalate(app, tk, { rules: "FR-2, BR-8", reason: "no order is linked to the ticket" });
   const orderRaw = await app.tools.read("orders_get", { order_id: tk.order_id });
@@ -89,12 +122,8 @@ async function gatherAndAct(app, tk, cls, intent, d) {
       reason: "the order does not belong to the ticket's customer (or ownership cannot be verified); no change made" });
   }
   await app.tools.read("payments_get", { order_id: tk.order_id });
-  const sid = order.subscription_id || tk.subscription_id || String(d.payload?.subscription_id ?? "").trim();
-  let sub = null;
-  if (sid) {
-    const raw = await app.tools.read("orders_get_subscription", { subscription_id: sid });
-    if (raw) { sub = normSub(raw, sid); noteSub(app, sub.id); }
-  }
+  const sub = await findSubscription(app, tk, order, d);
+  if (sub) noteSub(app, sub.id);
   if (sub && sub.customer && sub.customer !== tk.customer) {
     return escalate(app, tk, { action: "mismatch", rules: "BR-8, SEC-3, SEC-4", share: false,
       reason: "the subscription does not belong to the ticket's customer; no change made" });

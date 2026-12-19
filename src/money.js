@@ -15,7 +15,7 @@ export function remainingOf(res) {
 
 export const idOf = (res, ...keys) => {
   const r = res && typeof res === "object" ? res : {};
-  for (const k of keys) { const v = r[k] ?? r[k.split("_")[0]]?.id; if (v !== undefined && v !== null && v !== "" && typeof v !== "object") return String(v); }
+  for (const k of keys) { const w = r[k.split("_")[0]]; const v = r[k] ?? w?.[k] ?? w?.id; if (v !== undefined && v !== null && v !== "" && typeof v !== "object") return String(v); }
   return "";
 };
 

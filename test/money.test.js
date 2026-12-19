@@ -79,6 +79,9 @@ test("approved amount above remaining is capped (BR-1); payment refused with exc
     w.payments.O1 = { paid: 2500, refunded: 2200, credited: 0, remaining: 300 };
     await decide(s, { amount: 450 });
     assert.equal(w.did("payments_refund")[0].args.amount, 300);
+    assert.equal(w.did("payments_refund").length, 1);
+    assert.equal(w.did("teamchat_post").length, 1, "AC-11: the capped case is escalated");
+    assert.equal(w.did("helpdesk_set_status").at(-1).args.status, "pending");
   } finally { await s.stop(); }
   const x = await claim("The lemon tart was missing");
   try {

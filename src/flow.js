@@ -6,13 +6,12 @@ const clip = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + "…"
 
 /** Reply (once) then set status (once, only if different). Returns false when the ticket takes no reply. */
 export async function replyAndStatus(app, tk, action, text, status, ctx) {
+  if (tk.merged_into) return false; // BR-9: a merged ticket takes no reply
   const r = await app.tools.act("helpdesk_reply", { ticket_id: tk.id, text: clip(scrub(text), 2000) }, [tk.id, action, "reply"], ctx);
   if (!r.ok) return false; // e.g. ticket_merged: say nothing more
-  const have = app.db.get(`status:${tk.id}`) ?? tk.status;
-  if (have !== status) {
-    const s = await app.tools.act("helpdesk_set_status", { ticket_id: tk.id, status }, [tk.id, action, "status"], ctx);
-    if (s.ok) app.db.put(`status:${tk.id}`, status);
-  }
+  // Always set the status explicitly after the reply (FR-16); the business key keeps it to once per action.
+  const s = await app.tools.act("helpdesk_set_status", { ticket_id: tk.id, status }, [tk.id, action, "status"], ctx);
+  if (s.ok) app.db.put(`status:${tk.id}`, status);
   return true;
 }
 

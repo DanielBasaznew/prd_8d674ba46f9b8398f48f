@@ -9,7 +9,11 @@ const lines = (text) => String(text ?? "").replace(/\r/g, "");
 export function skipTarget(textNorm) {
   const iso = /\b(\d{4})-w(\d{2})\b/.exec(textNorm);
   if (iso) return { week: `${iso[1]}-W${iso[2]}`, offset: 0 };
-  if (/\bweek after next\b|\bfollowing week\b|\bthe week after\b|\bin two weeks\b|\bweek after that\b/.test(textNorm)) return { offset: 1 };
+  // Calendar-relative phrases are read against the ISO week of virtual_now (rel = weeks from the current week).
+  if (/\bweek after next\b|\bin (two|2) weeks'? ?(time)?\b/.test(textNorm)) return { rel: 2, offset: 0 };
+  if (/\bfollowing week\b|\bthe week after\b|\bweek after that\b/.test(textNorm)) return { offset: 1 };
+  if (/\bnext (week|weeks|wk|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\bnext week'?s\b/.test(textNorm)) return { rel: 1, offset: 0 };
+  if (/\bthis (week|weeks|wk)\b|\bthis week'?s\b/.test(textNorm)) return { rel: 0, offset: 0 };
   return { offset: 0 };
 }
 
@@ -46,7 +50,7 @@ export function pauseUntil(textNorm, firstWeek, deliveryDate, today) {
 
 export function newAddress(text) {
   const t = lines(text);
-  const m = /(?:new (?:delivery )?address(?: is| will be)?|address (?:is now|should be|to be)|(?:change|changed|update|updated|amend|switch)\b[^\n:]{0,40}?\baddress\b[^\n:]{0,20}?\bto|(?:deliver|send)\b[^\n:]{0,30}?\bto|moved? to|moving to|address\s*[:\-])\s*[:\-]?\s*([^\n]{6,300})/i.exec(t);
+  const m = /(?:new (?:delivery )?address(?: is| will be)?|address (?:is now|should be|to be)|(?:change|changed|update|updated|amend|switch)\b[^\n:]{0,40}?\baddress\b[^\n:]{0,20}?\bto|(?:deliver|send|ship)\b[^\n:]{0,30}?\bto|moved? to|moving to|address\s*[:\-])\s*[:\-]?\s*([^\n]{6,300})/i.exec(t);
   if (!m) return null;
   let a = m[1].replace(/\b(please|thanks|thank you|cheers)\b.*$/i, "").replace(/^(is|be)\s+/i, "").trim().replace(/[.!\s]+$/, "");
   return a.length >= 6 && /\d/.test(a) ? a : null;
@@ -56,7 +60,7 @@ export function newMeal(text) {
   const t = lines(text).replace(/[“”"]/g, "");
   const clean = (s) => s.replace(/^(the|a|an|my)\s+/i, "").replace(/\s+(please|thanks|thank you|cheers|for (this|next) week.*)$/i, "").trim();
   let m = /\b(?:swap|switch|replace|change|exchange|substitute)\b[^\n.!?]*?\b(?:for|with|to|into)\s+(?:the\s+|a\s+|an\s+)?([^\n.!?,]{2,80})/i.exec(t);
-  if (!m) m = /\b(?:i'?d like|i would like|i want|can i have|could i have|give me|send me|have)\s+(?:the\s+)?([^\n.!?,]{2,80}?)\s+instead of\b/i.exec(t);
+  if (!m) m = /\b(?:i'?d like|i would like|i want|can i have|could i have|can i get|could i get|i'?d prefer|give me|send me|have)\s+(?:the\s+)?([^\n.!?,]{2,80}?)\s+instead of\b/i.exec(t);
   if (!m) return null;
   const meal = clean(m[1]);
   return meal.length >= 2 ? meal : null;

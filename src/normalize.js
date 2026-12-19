@@ -63,7 +63,21 @@ function itemList(v) {
 export function normPayments(res) {
   const p = unwrap(res, "payment");
   const q = isObj(res?.payments) ? res.payments : p;
-  return { paid: minor(q.paid), refunded: minor(q.refunded), credited: minor(q.credited), remaining: minor(q.remaining) };
+  const amt = (...keys) => {
+    for (const k of keys) {
+      let v = q[k];
+      if (isObj(v)) v = v.amount ?? v.value ?? v.minor;
+      const n = minor(v);
+      if (n !== null) return n;
+    }
+    return null;
+  };
+  return {
+    paid: amt("paid", "paid_amount", "amount_paid", "total_paid", "captured"),
+    refunded: amt("refunded", "refunded_amount", "amount_refunded", "total_refunded"),
+    credited: amt("credited", "credited_amount", "amount_credited", "total_credited", "credit"),
+    remaining: amt("remaining", "remaining_amount", "amount_remaining", "refundable", "refundable_amount"),
+  };
 }
 
 const list = (v) => (Array.isArray(v) ? v : empty(v) ? [] : String(v).split(/[,;]/));
@@ -119,5 +133,6 @@ export function normCutoffs(res) {
 export function idList(res, key = "tickets") {
   const arr = Array.isArray(res) ? res : Array.isArray(res?.[key]) ? res[key] : Array.isArray(res?.ids) ? res.ids
     : Array.isArray(res?.results) ? res.results : [];
-  return arr.map((x) => str(isObj(x) ? (x.ticket_id ?? x.id) : x)).filter(Boolean);
+  const pick = (x) => (key === "orders" ? (x.order_id ?? x.id) : (x.ticket_id ?? x.id));
+  return arr.map((x) => str(isObj(x) ? pick(x) : x)).filter(Boolean);
 }
